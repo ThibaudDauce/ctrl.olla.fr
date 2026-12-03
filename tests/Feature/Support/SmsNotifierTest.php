@@ -143,6 +143,21 @@ it('stays silent when errors are more than 15 minutes apart', function () {
     Http::assertNothingSent();
 });
 
+it('stays silent when a recovery separates two errors', function () {
+    Http::fake([
+        'smsapi.free-mobile.fr/*' => Http::response('', 200),
+    ]);
+
+    $notifier = new SmsNotifier;
+
+    $notifier->sendIfRepeated('Erreur Envoy', 'device_envoy');
+    $notifier->markRecovered('device_envoy');
+
+    expect($notifier->sendIfRepeated('Erreur Envoy', 'device_envoy'))->toBeFalse();
+
+    Http::assertNothingSent();
+});
+
 it('counts repeated errors per key', function () {
     Http::fake([
         'smsapi.free-mobile.fr/*' => Http::response('', 200),

@@ -42,6 +42,8 @@ it('creates a metric from all devices', function () {
 });
 
 it('creates a partial metric when a device fails', function () {
+    Sleep::fake();
+
     \Illuminate\Support\Facades\Http::fake([
         'http://198.51.100.10/rpc/charger_info.get' => \Illuminate\Support\Facades\Http::response(null, 500),
         'http://198.51.100.10/rpc/app_config.get' => \Illuminate\Support\Facades\Http::response(null, 500),
@@ -108,6 +110,8 @@ it('still records the other devices when the envoy fails and the sms cannot be s
 });
 
 it('does not send an SMS on an isolated device error', function () {
+    Sleep::fake();
+
     config([
         'services.free_sms.user' => 'user',
         'services.free_sms.key' => 'key',
@@ -133,6 +137,36 @@ it('does not send an SMS on an isolated device error', function () {
     ]);
 
     $this->artisan('app:collect-metrics')->assertSuccessful();
+
+    Http::assertNotSent(fn ($request) => str_contains($request->url(), 'smsapi.free-mobile.fr'));
+});
+
+it('does not send an SMS when a device fails once every five minutes', function () {
+    Sleep::fake();
+
+    config([
+        'services.free_sms.user' => 'user',
+        'services.free_sms.key' => 'key',
+    ]);
+
+    $envoyAvailable = false;
+
+    Http::fake([
+        'https://198.51.100.12/production.json' => function () use (&$envoyAvailable) {
+            return $envoyAvailable
+                ? Http::response(envoyProductionPayload(2500))
+                : Http::failedConnection('Connection refused');
+        },
+        'https://smsapi.free-mobile.fr/*' => Http::response('', 200),
+    ]);
+    fakeAllDevices();
+
+    // L'Envoy ne répond pas à la collecte de la minute en x2, puis répond aux quatre suivantes.
+    foreach ([false, true, true, true, true, false] as $available) {
+        $envoyAvailable = $available;
+        $this->artisan('app:collect-metrics')->assertSuccessful();
+        $this->travel(1)->minutes();
+    }
 
     Http::assertNotSent(fn ($request) => str_contains($request->url(), 'smsapi.free-mobile.fr'));
 });

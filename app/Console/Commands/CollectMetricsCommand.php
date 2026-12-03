@@ -42,6 +42,8 @@ class CollectMetricsCommand extends Command
             $data['meter_current_l1'] = $info->currentPerPhase[0] ?? null;
             $data['meter_current_l2'] = $info->currentPerPhase[1] ?? null;
             $data['meter_current_l3'] = $info->currentPerPhase[2] ?? null;
+
+            $sms->markRecovered('device_meter');
         } catch (Throwable $e) {
             report($e);
             $sms->sendIfRepeated("Erreur meter: {$e->getMessage()}", 'device_meter');
@@ -57,6 +59,8 @@ class CollectMetricsCommand extends Command
             }
 
             $data['solar_power'] = EnvoyClient::make()->productionWatts();
+
+            $sms->markRecovered('device_envoy');
         } catch (Throwable $e) {
             report($e);
             $sms->sendIfRepeated("Erreur Envoy: {$e->getMessage()}", 'device_envoy');
@@ -73,6 +77,8 @@ class CollectMetricsCommand extends Command
             $data['charger_current_l1'] = $info->currents[0] ?? null;
             $data['charger_current_l2'] = $info->currents[1] ?? null;
             $data['charger_current_l3'] = $info->currents[2] ?? null;
+
+            $sms->markRecovered('device_charger');
         } catch (Throwable $e) {
             report($e);
             $sms->sendIfRepeated("Erreur borne: {$e->getMessage()}", 'device_charger');
