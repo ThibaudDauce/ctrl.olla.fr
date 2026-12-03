@@ -171,6 +171,49 @@ it('does not send an SMS when a device fails once every five minutes', function 
     Http::assertNotSent(fn ($request) => str_contains($request->url(), 'smsapi.free-mobile.fr'));
 });
 
+it('fills a single missing solar measurement with the average of its neighbours', function () {
+    $this->travelTo(now()->startOfMinute());
+
+    $before = Metric::factory()->create(['recorded_at' => now()->subMinutes(2), 'solar_power' => 1000]);
+    $gap = Metric::factory()->create(['recorded_at' => now()->subMinute(), 'solar_power' => null]);
+
+    fakeAllDevices(['envoy_watts' => 2000]);
+
+    $this->artisan('app:collect-metrics')->assertSuccessful();
+
+    expect($gap->fresh()->solar_power)->toEqual(1500)
+        ->and($before->fresh()->solar_power)->toEqual(1000);
+});
+
+it('does not invent solar production over a longer outage', function () {
+    $this->travelTo(now()->startOfMinute());
+
+    Metric::factory()->create(['recorded_at' => now()->subMinutes(3), 'solar_power' => 1000]);
+    Metric::factory()->create(['recorded_at' => now()->subMinutes(2), 'solar_power' => null]);
+    $gap = Metric::factory()->create(['recorded_at' => now()->subMinute(), 'solar_power' => null]);
+
+    fakeAllDevices(['envoy_watts' => 2000]);
+
+    $this->artisan('app:collect-metrics')->assertSuccessful();
+
+    expect($gap->fresh()->solar_power)->toBeNull();
+});
+
+it('does not fill a missing solar measurement while the envoy is still unavailable', function () {
+    Sleep::fake();
+    $this->travelTo(now()->startOfMinute());
+
+    Metric::factory()->create(['recorded_at' => now()->subMinutes(2), 'solar_power' => 1000]);
+    $gap = Metric::factory()->create(['recorded_at' => now()->subMinute(), 'solar_power' => null]);
+
+    Http::fake(['https://198.51.100.12/production.json' => Http::failedConnection('Connection refused')]);
+    fakeAllDevices();
+
+    $this->artisan('app:collect-metrics')->assertSuccessful();
+
+    expect($gap->fresh()->solar_power)->toBeNull();
+});
+
 it('skips envoy when no token is configured', function () {
     config(['services.envoy.token' => null]);
 

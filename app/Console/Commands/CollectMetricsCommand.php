@@ -27,7 +27,36 @@ class CollectMetricsCommand extends Command
         $this->collectSolar($data, $sms);
         $this->collectCharger($data, $sms);
 
-        Metric::query()->create($data);
+        $metric = Metric::query()->create($data);
+
+        $this->fillPreviousSolarGap($metric);
+    }
+
+    /**
+     * L'Envoy ne répond pas à la collecte de la minute en x2, toutes les 5 minutes. Dès que
+     * la minute suivante a sa mesure, le trou isolé prend la moyenne de ses deux voisines :
+     * tout ce qui lit la table voit une production continue. Une panne plus longue reste
+     * vide, rien ne permet de l'estimer.
+     */
+    private function fillPreviousSolarGap(Metric $metric): void
+    {
+        if ($metric->solar_power === null) {
+            return;
+        }
+
+        $gap = Metric::query()
+            ->where('recorded_at', $metric->recorded_at->subMinute())
+            ->whereNull('solar_power')
+            ->first();
+
+        $before = Metric::query()
+            ->where('recorded_at', $metric->recorded_at->subMinutes(2))
+            ->whereNotNull('solar_power')
+            ->first();
+
+        if ($gap && $before) {
+            $gap->update(['solar_power' => ($before->solar_power + $metric->solar_power) / 2]);
+        }
     }
 
     private function collectMeter(array &$data, SmsNotifier $sms): void
